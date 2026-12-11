@@ -1,6 +1,16 @@
 import fs from "node:fs";
 import { Variable, RedBayesiana } from "./redBayesiana.js";
 
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Rutas de archivos unificadas
+const archivoTemporal = path.join(__dirname, "redGuardada.tmp.json");
+const archivoFinal = path.join(__dirname, "redGuardada.json");
+
 function guardarRed(red) {
     const datos = red.variables.map(variable => ({
         nombre: variable.nombre,
@@ -8,9 +18,6 @@ function guardarRed(red) {
         padres: variable.padres.map(padre => padre.nombre),
         probabilidades: variable.probabilidades
     }));
-
-    const archivoTemporal = "./backend/redGuardada.tmp.json";
-    const archivoFinal = "./backend/redGuardada.json";
 
     fs.writeFileSync(
         archivoTemporal,
@@ -20,23 +27,20 @@ function guardarRed(red) {
     fs.renameSync(archivoTemporal, archivoFinal);
 }
 
-
 function cargarRed() {
-    if (!fs.existsSync("./backend/redGuardada.json")) {
+    if (!fs.existsSync(archivoFinal)) {
         return null;
     }
 
     try {
         const datos = JSON.parse(
-            fs.readFileSync("./backend/redGuardada.json", "utf8")
+            fs.readFileSync(archivoFinal, "utf8")
         );
 
-        // Comprobar que sea un arreglo.
         if (!Array.isArray(datos)) {
             throw new Error("El archivo de la red debe contener un arreglo.");
         }
 
-        // Comprobar que cada variable tenga datos válidos.
         for (const dato of datos) {
             if (
                 !dato ||
@@ -54,16 +58,13 @@ function cargarRed() {
             }
         }
 
-        // Crear la red.
         const red = new RedBayesiana();
 
-        // Crear todas las variables.
         for (const dato of datos) {
             const variable = new Variable(dato.nombre, dato.estados);
             red.agregarVariable(variable);
         }
 
-        // Reconstruir las relaciones.
         for (const dato of datos) {
             const variable = red.obtenerVariable(dato.nombre);
 
@@ -80,7 +81,6 @@ function cargarRed() {
             }
         }
 
-        // Restaurar las probabilidades.
         for (const dato of datos) {
             const variable = red.obtenerVariable(dato.nombre);
 

@@ -96,7 +96,8 @@ app.get("/api/variables", (req, res) => {
     const variables = red.variables.map(variable => ({
         nombre: variable.nombre,
         estados: variable.estados,
-        padres: variable.padres.map(padre => padre.nombre)
+        padres: variable.padres.map(padre => padre.nombre),
+        probabilidades: variable.probabilidades
     }));
 
     res.json(variables);
@@ -128,10 +129,43 @@ app.get("/api/red", (req, res) => {
 
 app.post("/api/consultar", (req, res) => {
     try {
-        const { variable, evidencia = {} } = req.body;
+        const { variable, evidencia = {}, redLocal } = req.body;
 
-        // Comprobar que la variable exista.
-        const variableExiste = red.obtenerVariable(variable);
+        let redAUsar = red;
+
+        // Si el cliente envía su red personalizada desde localStorage
+        if (Array.isArray(redLocal) && redLocal.length > 0) {
+            const tempRed = new RedBayesiana();
+
+            // 1. Crear variables en una instancia temporal
+            for (const dato of redLocal) {
+                tempRed.agregarVariable(new Variable(dato.nombre, dato.estados));
+            }
+
+            // 2. Restaurar relaciones de parentesco
+            for (const dato of redLocal) {
+                const varObj = tempRed.obtenerVariable(dato.nombre);
+                const padres = Array.isArray(dato.padres) ? dato.padres : [];
+                for (const pNombre of padres) {
+                    const nombrePadre = typeof pNombre === 'object' ? pNombre.nombre : pNombre;
+                    const padreObj = tempRed.obtenerVariable(nombrePadre);
+                    if (padreObj) varObj.agregarPadre(padreObj);
+                }
+            }
+
+            // 3. Restaurar probabilidades
+            for (const dato of redLocal) {
+                const varObj = tempRed.obtenerVariable(dato.nombre);
+                if (dato.probabilidades && Object.keys(dato.probabilidades).length > 0) {
+                    varObj.agregarProbabilidades(dato.probabilidades);
+                }
+            }
+
+            redAUsar = tempRed;
+        }
+
+        // Comprobar que la variable exista en la red a evaluar
+        const variableExiste = redAUsar.obtenerVariable(variable);
 
         if (!variableExiste) {
             return res.status(400).json({
@@ -139,7 +173,7 @@ app.post("/api/consultar", (req, res) => {
             });
         }
 
-        // Comprobar que la evidencia sea un objeto.
+        // Comprobar que la evidencia sea un objeto
         if (
             evidencia === null ||
             typeof evidencia !== "object" ||
@@ -150,9 +184,9 @@ app.post("/api/consultar", (req, res) => {
             });
         }
 
-        // Validar las variables y estados de la evidencia.
+        // Validar las variables y estados de la evidencia
         for (const nombre in evidencia) {
-            const variableEvidencia = red.obtenerVariable(nombre);
+            const variableEvidencia = redAUsar.obtenerVariable(nombre);
 
             if (!variableEvidencia) {
                 return res.status(400).json({
@@ -167,18 +201,16 @@ app.post("/api/consultar", (req, res) => {
             }
         }
 
-        // La variable consultada no puede ser evidencia.
+        // La variable consultada no puede ser evidencia
         if (Object.hasOwn(evidencia, variable)) {
             return res.status(400).json({
                 error: "No puedes consultar una variable que también sea evidencia."
             });
         }
 
-        // Comprobar que las variables necesarias tengan probabilidades.
-        validarVariablesNecesarias(red, variable, evidencia);
-
-        // Ejecutar la eliminación de variables.
-        const resultado = consultar(red, variable, evidencia);
+        // Validar y ejecutar el cálculo de eliminación de variables
+        validarVariablesNecesarias(redAUsar, variable, evidencia);
+        const resultado = consultar(redAUsar, variable, evidencia);
 
         res.json({
             variable: variable,
@@ -290,11 +322,105 @@ app.post("/api/relaciones", (req, res) => {
     }
 });
 
+// Eliminar una variable de la red
+app.delete("/api/variables/:nombre", (req, res) => {
+    try {
+        const { nombre } = req.params;
+        const index = red.variables.findIndex(v => v.nombre === nombre);
 
-// =====================================
-// INICIAR SERVIDOR
-// =====================================
+        if (index === -1) {
+            return res.status(404).json({ error: "La variable no existe." });
+        }
 
+        // Eliminar la variable de la lista
+        red.variables.splice(index, 1);
+
+        // Quitar la variable eliminada de las listas de padres de los demas nodos
+        for (const variable of red.variables) {
+            variable.padres = variable.padres.filter(p => p.nombre !== nombre);
+        }
+
+        guardarRed(red);
+        res.json({ mensaje: `Variable "${nombre}" eliminada correctamente.` });
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Eliminar una relacion de la red
+app.delete('/api/relaciones', (req, res) => {
+  try {
+    const { padre, hijo } = req.body;
+
+    const variableHijo = red.obtenerVariable(hijo);
+    if (!variableHijo) {
+      return res.status(404).json({ error: `La variable "${hijo}" no existe.` });
+    }
+
+    // Remover el padre de la lista
+    variableHijo.padres = variableHijo.padres.filter(p => p.nombre !== padre);
+
+    // Persistir cambios
+    guardarRed(red);
+
+    res.json({ mensaje: 'Relación eliminada exitosamente.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Exportar la red a un objeto JSON
+app.get("/api/exportar", (req, res) => {
+    const datos = red.variables.map(variable => ({
+        nombre: variable.nombre,
+        estados: variable.estados,
+        padres: variable.padres.map(padre => padre.nombre),
+        probabilidades: variable.probabilidades
+    }));
+    res.json(datos);
+});
+
+// Importar una red desde un archivo JSON
+app.post("/api/importar", (req, res) => {
+    try {
+        const datos = req.body;
+        if (!Array.isArray(datos)) {
+            return res.status(400).json({ error: "Formato JSON inválido. Debe ser una lista de variables." });
+        }
+
+        const nuevaRed = new RedBayesiana();
+
+        // 1. Crear las variables
+        for (const dato of datos) {
+            nuevaRed.agregarVariable(new Variable(dato.nombre, dato.estados));
+        }
+
+        // 2. Restaurar relaciones de parentesco
+        for (const dato of datos) {
+            const variable = nuevaRed.obtenerVariable(dato.nombre);
+            for (const nombrePadre of dato.padres) {
+                const padre = nuevaRed.obtenerVariable(nombrePadre);
+                if (padre) variable.agregarPadre(padre);
+            }
+        }
+
+        // 3. Restaurar probabilidades
+        for (const dato of datos) {
+            const variable = nuevaRed.obtenerVariable(dato.nombre);
+            if (dato.probabilidades && Object.keys(dato.probabilidades).length > 0) {
+                variable.agregarProbabilidades(dato.probabilidades);
+            }
+        }
+
+        red = nuevaRed;
+        guardarRed(red);
+        res.json({ mensaje: "Red importada correctamente" });
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Iniciar el servidor.
 app.listen(PUERTO, () => {
     console.log("Servidor iniciado en http://localhost:" + PUERTO);
 });

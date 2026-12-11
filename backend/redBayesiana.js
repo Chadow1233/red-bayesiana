@@ -54,7 +54,7 @@ class Variable {
     }
 
         this.nombre = nombre.trim();
-        this.estados = estadosLimpios;
+        this.estados = estados.map(estado => estado.trim());
         this.padres = [];
         this.probabilidades = {};
     }

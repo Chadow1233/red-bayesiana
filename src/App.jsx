@@ -1,122 +1,152 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, useEffect } from 'react';
+import FormularioVariable from './componentes/FormularioVariable';
+import LienzoGrafico from './componentes/LienzoGrafico';
+import PanelInferencia from './componentes/PanelInferencia';
+import GestionArchivo from './componentes/GestionArchivo';
+import EditorProbabilidades from './componentes/EditorProbabilidades';
+import { obtenerRedLocal, guardarRedLocal } from './componentes/AlmacenamientoLocal';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [recargar, setRecargar] = useState(0);
+  const [variableSeleccionada, setVariableSeleccionada] = useState(null);
+  const [relacionSeleccionada, setRelacionSeleccionada] = useState(null);
+  
+  // Detectar si la pantalla es móvil (< 768px)
+  const [esMovil, setEsMovil] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => setEsMovil(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const notificarCambio = () => setRecargar(prev => prev + 1);
+
+  // 1. Eliminar nodo de forma 100% local en localStorage
+  const eliminarNodoSeleccionado = () => {
+    if (!variableSeleccionada) return;
+
+    if (!confirm(`¿Estás seguro de que deseas eliminar la variable "${variableSeleccionada}"?`)) {
+      return;
+    }
+
+    const variablesActuales = obtenerRedLocal() || [];
+
+    // Eliminar la variable seleccionada y quitarla de las relaciones de los demás nodos
+    const variablesModificadas = variablesActuales
+      .filter(v => v.nombre !== variableSeleccionada)
+      .map(v => ({
+        ...v,
+        padres: (v.padres || []).filter(p => {
+          const nombrePadre = typeof p === 'object' ? p.nombre : p;
+          return nombrePadre !== variableSeleccionada;
+        })
+      }));
+
+    guardarRedLocal(variablesModificadas);
+    setVariableSeleccionada(null);
+    notificarCambio();
+  };
+
+  // 2. Eliminar relación de forma local en localStorage
+  const handleEliminarRelacion = () => {
+    if (!relacionSeleccionada) return;
+
+    const variablesActuales = obtenerRedLocal() || [];
+
+    const variablesModificadas = variablesActuales.map(variable => {
+      if (variable.nombre === relacionSeleccionada.target) {
+        return {
+          ...variable,
+          padres: (variable.padres || []).filter(p => {
+            const nombrePadre = typeof p === 'object' ? p.nombre : p;
+            return nombrePadre !== relacionSeleccionada.source;
+          })
+        };
+      }
+      return variable;
+    });
+
+    guardarRedLocal(variablesModificadas);
+    setRelacionSeleccionada(null);
+    notificarCambio();
+  };
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
+    <div style={{ padding: '1rem', maxWidth: '1200px', margin: '0 auto', fontFamily: 'sans-serif' }}>
+      <h1 style={{ textAlign: 'center', marginBottom: '1.5rem' }}>Red Bayesiana</h1>
+
+      <div 
+        style={{ 
+          display: 'grid', 
+          gridTemplateColumns: esMovil ? '1fr' : '1fr 2fr', 
+          gap: '1.5rem',
+          marginBottom: '1.5rem'
+        }}
+      >
+        {/* Panel Izquierdo / Formularios */}
         <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+          <GestionArchivo onRedActualizada={notificarCambio} />
+          <FormularioVariable onVariableCreada={notificarCambio} />
+          
+          {/* Panel para Nodo Seleccionado */}
+          {variableSeleccionada && (
+            <div style={{ padding: '0.8rem', background: '#333', color: '#fff', borderRadius: '6px', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <p style={{ margin: 0 }}>
+                  Nodo seleccionado: <strong>{variableSeleccionada}</strong>
+                </p>
+                <button 
+                  onClick={eliminarNodoSeleccionado} 
+                  style={{ backgroundColor: '#d9534f', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
+                >
+                  Eliminar Nodo
+                </button>
+              </div>
 
-      <div className="ticks"></div>
+              <EditorProbabilidades 
+                key={variableSeleccionada}
+                variableNombre={variableSeleccionada} 
+                onProbabilidadesGuardadas={notificarCambio} 
+              />
+            </div>
+          )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
+          {/* Panel para Relación/Unión Seleccionada */}
+          {relacionSeleccionada && (
+            <div style={{ padding: '0.8rem', background: '#2b2b2b', color: '#fff', borderRadius: '6px', marginTop: '0.5rem', border: '1px solid #444' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <p style={{ margin: 0, fontSize: '0.9rem' }}>
+                  Unión: <strong>{relacionSeleccionada.source}</strong> → <strong>{relacionSeleccionada.target}</strong>
+                </p>
+                <button 
+                  onClick={handleEliminarRelacion} 
+                  style={{ backgroundColor: '#d9534f', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
                 >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+                  Eliminar Unión
+                </button>
+              </div>
+            </div>
+          )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+          {!variableSeleccionada && !relacionSeleccionada && (
+            <p style={{ fontSize: '0.85rem', color: '#888', marginTop: '0.5rem' }}>
+              Haz clic en un nodo o en una línea de unión del lienzo para editar o eliminar.
+            </p>
+          )}
+        </div>
+
+        {/* Panel Derecho / Lienzo */}
+        <div style={{ width: '100%', minWidth: 0 }}>
+          <LienzoGrafico 
+            recargarTrigger={recargar} 
+            onSeleccionarVariable={setVariableSeleccionada} 
+            onSeleccionarRelacion={setRelacionSeleccionada}
+          />
+        </div>
+      </div>
+
+      <PanelInferencia recargarTrigger={recargar} />
+    </div>
+  );
 }
-
-export default App
