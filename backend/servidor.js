@@ -1,10 +1,16 @@
 import express from "express";
+import cors from "cors";
 import { red as redInicial } from "./red.js";
 import { consultar, validarVariablesNecesarias } from "./consulta.js";
 import { guardarRed, cargarRed } from "./almacenamiento.js";
-import { Variable, RedBayesiana } from "./redBayesiana.js";
+import { Variable } from "./redBayesiana.js";
+import { ModeloHMM } from "./hmm/modeloHMM.js";
+import { resolverHMM } from "./hmm/selectorHMM.js";
 
 const app = express();
+app.use(cors({
+    origin: "http://localhost:5173"
+}));
 const PUERTO = 3000;
 
 let red;
@@ -27,6 +33,59 @@ try {
 
 // Permitir recibir información JSON.
 app.use(express.json());
+
+// =====================================
+// RESOLVER MODELOS OCULTOS DE MARKOV
+// =====================================
+
+app.post("/api/hmm/resolver", (req, res) => {
+
+    try {
+
+        const { algoritmo, modelo: datosModelo, secuencia } = req.body ?? {};
+
+        // Validar que exista el modelo.
+        if (
+            !datosModelo ||
+            typeof datosModelo !== "object" ||
+            Array.isArray(datosModelo)
+        ) {
+            return res.status(400).json({
+                error: "Debes proporcionar un modelo HMM."
+            });
+        }
+
+        // Crear y validar el modelo HMM.
+        const modelo = new ModeloHMM(
+            datosModelo.estados,
+            datosModelo.observaciones,
+            datosModelo.inicial,
+            datosModelo.transicion,
+            datosModelo.emision
+        );
+
+        // Ejecutar el algoritmo seleccionado manualmente.
+        const resultado = resolverHMM(
+            modelo,
+            algoritmo,
+            secuencia
+        );
+
+        // Devolver los resultados.
+        res.json({
+            mensaje: "Algoritmo ejecutado correctamente.",
+            resultado: resultado
+        });
+
+    } catch (error) {
+
+        res.status(400).json({
+            error: error.message
+        });
+
+    }
+
+});
 
 
 // =====================================
