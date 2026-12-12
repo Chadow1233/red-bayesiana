@@ -42,7 +42,14 @@ app.post("/api/hmm/resolver", (req, res) => {
 
     try {
 
-        const { algoritmo, modelo: datosModelo, secuencia } = req.body ?? {};
+        const {
+            algoritmo,
+            modelo: datosModelo,
+            secuencia,
+            secuencias,
+            maxIteraciones,
+            tolerancia
+        } = req.body ?? {};
 
         // Validar que exista el modelo.
         if (
@@ -64,12 +71,31 @@ app.post("/api/hmm/resolver", (req, res) => {
             datosModelo.emision
         );
 
-        // Ejecutar el algoritmo seleccionado manualmente.
-        const resultado = resolverHMM(
-            modelo,
-            algoritmo,
-            secuencia
-        );
+        // Ejecutar Baum-Welch.
+        let resultado;
+
+        if (algoritmo === "baumWelch") {
+
+            resultado = resolverHMM(
+                modelo,
+                algoritmo,
+                secuencias,
+                {
+                    maxIteraciones,
+                    tolerancia
+                }
+            );
+
+        } else {
+
+            // Ejecutar Forward, Backward o Viterbi.
+            resultado = resolverHMM(
+                modelo,
+                algoritmo,
+                secuencia
+            );
+
+        }
 
         // Devolver los resultados.
         res.json({
