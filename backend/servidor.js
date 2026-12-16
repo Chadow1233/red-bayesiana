@@ -3,19 +3,21 @@ import cors from "cors";
 import { red as redInicial } from "./red.js";
 import { consultar, validarVariablesNecesarias } from "./consulta.js";
 import { guardarRed, cargarRed } from "./almacenamiento.js";
-import { Variable } from "./redBayesiana.js";
+import { Variable, RedBayesiana } from "./redBayesiana.js";
 import { ModeloHMM } from "./hmm/modeloHMM.js";
 import { resolverHMM } from "./hmm/selectorHMM.js";
+import { cargarHMM } from "./hmm/almacenamientoHMM.js";
 
 const app = express();
-app.use(cors({
-    origin: "http://localhost:5173"
-}));
-const PUERTO = 3000;
+const PUERTO = process.env.PORT || 3000;
+
+// Permitir peticiones desde localhost y desde Vercel en producción
+app.use(cors());
+app.use(express.json());
 
 let red;
 
-// Cargar la red guardada.
+// Cargar la red bayesiana base
 try {
     red = cargarRed();
 
@@ -25,73 +27,26 @@ try {
     } else {
         console.log("Red guardada cargada correctamente.");
     }
-
 } catch (error) {
     console.error(error.message);
     process.exit(1);
 }
 
+// Cargar el modelo HMM base
+let modeloHMMBase = null;
+try {
+    modeloHMMBase = cargarHMM();
+    if (modeloHMMBase) {
+        console.log("Modelo HMM base cargado correctamente.");
+    }
+} catch (error) {
+    console.error(error.message);
+}
+
 // Permitir recibir información JSON.
 app.use(express.json());
 
-// =====================================
-// RESOLVER MODELOS OCULTOS DE MARKOV
-// =====================================
-
-app.post("/api/hmm/resolver", (req, res) => {
-
-    try {
-
-        const { algoritmo, modelo: datosModelo, secuencia } = req.body ?? {};
-
-        // Validar que exista el modelo.
-        if (
-            !datosModelo ||
-            typeof datosModelo !== "object" ||
-            Array.isArray(datosModelo)
-        ) {
-            return res.status(400).json({
-                error: "Debes proporcionar un modelo HMM."
-            });
-        }
-
-        // Crear y validar el modelo HMM.
-        const modelo = new ModeloHMM(
-            datosModelo.estados,
-            datosModelo.observaciones,
-            datosModelo.inicial,
-            datosModelo.transicion,
-            datosModelo.emision
-        );
-
-        // Ejecutar el algoritmo seleccionado manualmente.
-        const resultado = resolverHMM(
-            modelo,
-            algoritmo,
-            secuencia
-        );
-
-        // Devolver los resultados.
-        res.json({
-            mensaje: "Algoritmo ejecutado correctamente.",
-            resultado: resultado
-        });
-
-    } catch (error) {
-
-        res.status(400).json({
-            error: error.message
-        });
-
-    }
-
-});
-
-
-// =====================================
-// OBTENER VARIABLES
-// =====================================
-
+// RED BAYESIANA — OBTENER VARIABLES
 app.get("/api/variables", (req, res) => {
     const variables = red.variables.map(variable => ({
         nombre: variable.nombre,
@@ -102,11 +57,6 @@ app.get("/api/variables", (req, res) => {
 
     res.json(variables);
 });
-
-
-// =====================================
-// OBTENER TODA LA RED
-// =====================================
 
 app.get("/api/red", (req, res) => {
     const variables = red.variables.map(variable => ({
@@ -122,10 +72,7 @@ app.get("/api/red", (req, res) => {
     });
 });
 
-
-// =====================================
-// CONSULTAR PROBABILIDADES
-// =====================================
+// RED BAYESIANA — CONSULTAR (ELIMINACIÓN DE VARIABLES)
 
 app.post("/api/consultar", (req, res) => {
     try {
@@ -225,11 +172,7 @@ app.post("/api/consultar", (req, res) => {
     }
 });
 
-
-// =====================================
 // CREAR UNA VARIABLE
-// =====================================
-
 app.post("/api/variables", (req, res) => {
     try {
         const { nombre, estados } = req.body;
@@ -255,11 +198,7 @@ app.post("/api/variables", (req, res) => {
     }
 });
 
-
-// =====================================
 // ASIGNAR PROBABILIDADES
-// =====================================
-
 app.post("/api/probabilidades", (req, res) => {
     try {
         const { nombre, probabilidades } = req.body;
@@ -288,11 +227,7 @@ app.post("/api/probabilidades", (req, res) => {
     }
 });
 
-
-// =====================================
 // CREAR RELACIONES
-// =====================================
-
 app.post("/api/relaciones", (req, res) => {
     try {
         const { padre, hijo } = req.body;
@@ -417,6 +352,64 @@ app.post("/api/importar", (req, res) => {
         res.json({ mensaje: "Red importada correctamente" });
     } catch (error) {
         res.status(400).json({ error: error.message });
+    }
+});
+
+// RESOLVER PROBLEMA DE HMM
+app.get("/api/hmm/modelo", (req, res) => {
+    if (!modeloHMMBase) {
+        return res.status(404).json({ error: "No existe un modelo HMM base guardado." });
+    }
+
+    res.json({
+        estados: modeloHMMBase.estados,
+        observaciones: modeloHMMBase.observaciones,
+        inicial: modeloHMMBase.inicial,
+        transicion: modeloHMMBase.transicion,
+        emision: modeloHMMBase.emision
+    });
+});
+
+app.post("/api/hmm/resolver", (req, res) => {
+    try {
+        const {
+            tipoProblema,
+            estados,
+            observaciones,
+            inicial,
+            transicion,
+            emision,
+            secuencia,
+            secuencias,
+            metodoEvaluacion,
+            maxIteraciones,
+            tolerancia
+        } = req.body;
+
+        const modelo = new ModeloHMM(
+            estados,
+            observaciones,
+            inicial,
+            transicion,
+            emision
+        );
+
+        const resultado = resolverHMM(modelo, tipoProblema, {
+            secuencia,
+            secuencias,
+            metodoEvaluacion,
+            maxIteraciones,
+            tolerancia
+        });
+
+        res.json({
+            tipoProblema,
+            ...resultado
+        });
+    } catch (error) {
+        res.status(400).json({
+            error: error.message
+        });
     }
 });
 

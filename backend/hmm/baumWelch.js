@@ -1,4 +1,4 @@
-export function (modelo, secuencias, maxIteraciones = 100, tolerancia = 0.000001) {
+export function baumWelch(modelo, secuencias, maxIteraciones = 100, tolerancia = 0.000001) {
 
     const estados = modelo.estados;
     const observaciones = modelo.observaciones;
